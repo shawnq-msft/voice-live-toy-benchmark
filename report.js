@@ -157,7 +157,10 @@ el("scenario").onchange = scenario;
 el("category").onchange = () => selectTier(tier);
 selectTier(tier);
 
-const count = (loc) => videos.filter((s) => s.locale === loc).length;
+function videoSummary(locale) {
+  const rows = coverage.filter((g) => g.locale === locale);
+  return `${sum(rows, "videos")} 个视频、${sum(rows, "rounds")} 轮`;
+}
 const equalCount = videos.filter((s) => s.matched).length / 2;
 const target = data.videoTargets;
 const gaps = Object.entries(categories)
@@ -178,7 +181,7 @@ const gaps = Object.entries(categories)
   })
   .filter(Boolean);
 el("evidence").textContent =
-  `普通话 ${count("zh-CN")} 个、英语 ${count("en-US")} 个，合计 ${sum(coverage, "rounds")} 轮原片交互。分类等量子集各 ${equalCount} 个，只对齐视频数量，不代表内容一一对应。`;
+  `普通话 ${videoSummary("zh-CN")}；英语 ${videoSummary("en-US")}。共 ${sum(coverage, "rounds")} 轮原片交互，不计入模型实测。分类等量子集每种语言各 ${equalCount} 个，按类型对齐数量，不代表内容一一对应。`;
 el("quota").textContent =
   `每格为视频数 / 同话题连续 ≥ 3 轮的视频数 / 观察轮数，目标 ${target.videos} / ${target.multi} / ${target.rounds}。${coverage.filter((g) => g.ready).length} / ${coverage.length} 组达标。`;
 if (gaps.length) {
@@ -221,7 +224,7 @@ function library() {
     ? "暂无符合条件的视频。"
     : intro
       ? `${list.length} 个产品介绍 · 仅作背景参考，未核实交互，不计入配额。`
-      : `${list.length} 个视频 · ${list.reduce((n, v) => n + v.clips.length, 0)} 轮。展开查看时间码和摘要。抖音请手动定位，时间为画面字幕抽样估计。`;
+      : `${list.length} 个视频 · ${list.reduce((n, v) => n + v.clips.length, 0)} 轮。展开查看时间码和摘要。抖音请手动定位，时间根据字幕或设备屏幕估算。`;
   const order = Object.keys(categories);
   list.sort(
     (a, b) =>
