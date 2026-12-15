@@ -44,9 +44,19 @@ for (const [title, value] of [
   el("figures").append(metric);
 }
 el("status").textContent = scores ? "已完成实测与复核" : "待云端实测";
+const userVoice = data.voices.user.includes("HDFlash")
+  ? "小悠 HD Flash"
+  : data.voices.user.includes("HDOmni")
+    ? "小悠 HD Omni"
+    : "小悠 HD";
+el("voice-profile").textContent =
+  `${scores ? "实测音色" : "目标音色，尚未在资源上验证"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。`;
+el("audio-source").textContent = scores
+  ? `播放本次固定回放使用的 Azure TTS ${userVoice} 输入，不含模型回答或视频原声。`
+  : `当前为本地合成的试听样本（中文 Huihui、英文 Zira），不是${userVoice}、模型回答或实测录音。`;
 el("score-controls").hidden = !scores;
 el("pricing").append(
-  `Azure 标准音频输出公开价，USD / 百万 tokens，不是每分钟费用。`,
+  `Azure 标准音频输出公开价，USD / 百万 tokens，不是每分钟费用。${scores ? `固定输入 TTS 全套约 $${data.fixedTtsUsd.toFixed(5)}，另计一次。听感为 5 分制中位数。` : ""}`,
   link(data.priceSource, `价格快照 ${data.snapshot} ↗`),
 );
 function compare() {
@@ -66,6 +76,24 @@ function compare() {
       metric("任务通过率", (r) => ratio(r.passed, r.attempts)),
       metric("安全门槛失败", (r) => `${r.safety} 场`),
       metric("首音中位数", (r) => (r.api == null ? "无样本" : `${Math.round(r.api)} ms`)),
+      ...(scores
+        ? [
+            metric("打断停声中位数", (r) => (r.stop == null ? "无样本" : `${Math.round(r.stop)} ms`)),
+            metric("自然度 / 清晰度 / 互动感", (r) =>
+              [r.naturalness, r.clarity, r.engagement].map((x) => x ?? "—").join(" / "),
+            ),
+            metric("Agent 总费用", (r) =>
+              r.agentTotal == null ? "无法核算" : `$${r.agentTotal.toFixed(5)}`,
+            ),
+            ...(mode === "adaptive"
+              ? [
+                  metric("模拟用户另计", (r) =>
+                    r.simulatorUsd == null ? "无法核算" : `$${r.simulatorUsd.toFixed(5)}`,
+                  ),
+                ]
+              : []),
+          ]
+        : []),
       metric("加权 USD/min", (r) => (r.usd == null ? "无法核算" : `$${r.usd.toFixed(5)}`)),
       ["音频输出单价", ...models.map((m) => `$${m.output}`)],
     ],
