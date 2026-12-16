@@ -43,19 +43,40 @@ for (const [title, value] of [
   metric.append(node("strong", value), node("span", title));
   el("figures").append(metric);
 }
-el("status").textContent = scores ? "已完成实测与复核" : "待云端实测";
+const smoke = data.smoke;
+el("status").textContent = scores ? "已完成实测与复核" : smoke ? "已做链路测试 · 待正式对比" : "待云端实测";
 const userVoice = data.voices.user.includes("HDFlash")
   ? "小悠 HD Flash"
   : data.voices.user.includes("HDOmni")
     ? "小悠 HD Omni"
     : "小悠 HD";
 el("voice-profile").textContent =
-  `${scores ? "实测音色" : "目标音色"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。`;
-if (!scores && userVoice === "小悠 HD")
-  el("voice-profile").append("本次查询的区域目录仅列出小悠 HD Flash，未自动替换普通 HD。");
-el("audio-source").textContent = scores
-  ? `播放本次固定回放使用的 Azure TTS ${userVoice} 输入，不含模型回答或视频原声。`
-  : `当前为本地合成的试听样本（中文 Huihui、英文 Zira），不是${userVoice}、模型回答或实测录音。`;
+  `${scores ? "实测音色" : "测试配置"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。`;
+el("audio-source").textContent =
+  scores || smoke
+    ? `播放本批次的 Azure TTS ${userVoice} 双语输入，不含模型回答或视频原声。`
+    : `当前为本地合成的试听样本（中文 Huihui、英文 Zira），不是${userVoice}、模型回答或实测录音。`;
+if (smoke) {
+  const panel = node("details");
+  panel.open = true;
+  panel.append(
+    node("summary", `机器人链路测试 · 已运行 ${smoke.calls.length}/${smoke.planned} 场，不计入正式对比`),
+  );
+  for (const call of smoke.calls) {
+    const fields = [
+      `${call.model} · ${language(call)} · ${call.passed ? "通过" : "未通过"}`,
+      `有声回应 ${call.audible}/${call.turns} 轮，工具匹配 ${call.toolMatches}/${call.turns} 轮`,
+    ];
+    if (call.apiMs != null) fields.push(`首音中位数 ${Math.round(call.apiMs)} ms`);
+    if (call.stopMs != null) fields.push(`打断停声 ${Math.round(call.stopMs)} ms`);
+    if (call.agentUsd != null) fields.push(`Agent 约 $${call.agentUsd.toFixed(5)}`);
+    panel.append(node("p", fields.join("；") + "。"));
+  }
+  panel.append(
+    node("p", `整批输入合成另计约 $${data.fixedTtsUsd.toFixed(5)}。费用按公开价估算，不是账单。`, "fine"),
+  );
+  el("voice-profile").after(panel);
+}
 el("score-controls").hidden = !scores;
 el("pricing").append(
   `Azure 标准音频输出公开价，USD / 百万 tokens，不是每分钟费用。${scores ? `固定输入 TTS 全套约 $${data.fixedTtsUsd.toFixed(5)}，另计一次。听感为 5 分制中位数。` : ""}`,
@@ -101,7 +122,9 @@ function compare() {
     ],
   );
   const [a, b] = selected;
-  let caption = "还没有模型回答，暂不能判断哪款更快、质量更好或单场成本更低。";
+  let caption = smoke
+    ? "链路测试只验证能否完成交互，不能据此判断两款模型的速度、质量或成本优劣。"
+    : "还没有模型回答，暂不能判断哪款更快、质量更好或单场成本更低。";
   if (a && b) {
     const diff = (a.passed / a.attempts - b.passed / b.attempts) * 100;
     caption = `Flash 相对 Mini 的任务通过率差为 ${diff > 0 ? "+" : ""}${diff.toFixed(1)} 个百分点。`;
