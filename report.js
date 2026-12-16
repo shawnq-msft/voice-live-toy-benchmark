@@ -50,7 +50,9 @@ const userVoice = data.voices.user.includes("HDFlash")
     ? "小悠 HD Omni"
     : "小悠 HD";
 el("voice-profile").textContent =
-  `${scores ? "实测音色" : "目标音色，尚未在资源上验证"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。`;
+  `${scores ? "实测音色" : "目标音色"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。`;
+if (!scores && userVoice === "小悠 HD")
+  el("voice-profile").append("本次查询的区域目录仅列出小悠 HD Flash，未自动替换普通 HD。");
 el("audio-source").textContent = scores
   ? `播放本次固定回放使用的 Azure TTS ${userVoice} 输入，不含模型回答或视频原声。`
   : `当前为本地合成的试听样本（中文 Huihui、英文 Zira），不是${userVoice}、模型回答或实测录音。`;
