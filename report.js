@@ -32,17 +32,7 @@ function table(id, labels, rows) {
     target.append(tr);
   }
 }
-const rounds = sum(data.balance, "turnsPerLanguage");
-for (const [title, value] of [
-  ["普通话 / 英语用例", `${pairs.length} / ${pairs.length}`],
-  ["双语输入轮数", `${rounds} + ${rounds}`],
-  ["可定位交互视频", videos.length],
-  ["模型有效配对 / 目标", `${data.verifiedPairs} / 100`],
-]) {
-  const metric = node("div");
-  metric.append(node("strong", value), node("span", title));
-  el("figures").append(metric);
-}
+const usd = (n, digits = 6) => (n == null ? "待核算" : `$${n.toFixed(digits)}`);
 const smoke = data.smoke;
 el("status").textContent = scores
   ? data.reviewed
@@ -58,26 +48,19 @@ const userVoice = data.voices.user.includes("HDFlash")
     : "小悠 HD";
 el("voice-profile").textContent =
   `${scores || smoke ? "原始实测" : "测试配置"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。` +
-  (data.demoVoices ? "换声试听未重跑模型，不改变下表指标。" : "");
-el("audio-source").textContent =
+  (data.demoVoices ? "换声试听未重跑模型，不改变实测指标。" : "");
+el("example-source").textContent =
   scores || smoke
-    ? `这里只播放 Azure TTS ${userVoice} 的双语提问，不含模型回答或视频原声。`
-    : `当前为本地合成的试听样本（中文 Huihui、英文 Zira），不是${userVoice}、模型回答或实测录音。`;
+    ? "播放提问，或点击 A / B 试听同一轮的完整问答。"
+    : "本地预览仅含合成提问（中文 Huihui、英文 Zira），没有实测回答。";
 if (data.demoVoices) {
-  el("audio-source").textContent = "测试员 · Xiaoke HD Flash。这里只播放中英文提问，不含模型回答。";
   el("example-source").textContent =
-    `测试员 Xiaoke HD Flash → 玩具 Yunxi（${data.demoVoices.role}）。按原回答转写重配音，保留原问答间隔。`;
+    `点击 A / B 听完整问答：Xiaoke HD Flash 提问，Yunxi（${data.demoVoices.role}）按原回答转写配音，保留原等待间隔。切换复测记录可比较两版回答，待测轮次可单听提问。`;
   el("tools-clock").textContent =
-    "时间从原实测中用户开口算起，与重配音不完全同步。调用及返回值来自本地模拟设备。";
+    "原时长从用户开口算到下次开口或会话结束，非配音时长。调用时间相对原提问开始，返回值来自本地模拟设备。";
 }
-if (smoke) {
-  el("voice-profile").after(
-    node(
-      "p",
-      `下表仅含本次 Advanced 机器人测试 · ${smoke.calls.length}/${smoke.planned} 场，每场 5 轮。工具匹配看调用次数及参数；工具返回错误则另计，即使参数正确。`,
-    ),
-  );
-}
+el("breakdown").open = !smoke;
+if (!smoke) el("breakdown").querySelector("summary").textContent = "模型指标与价格";
 if (data.history) {
   const h = data.history;
   const audit = node("details");
@@ -96,11 +79,11 @@ if (data.history) {
       `复测含模拟用户约 $${h.diagnostics.toFixed(5)}。全项目累计约 $${h.spent.toFixed(5)}，含原输入合成 $${data.fixedTtsUsd.toFixed(5)}${h.dubbing ? `、试听配音 $${h.dubbing.toFixed(5)}` : ""}，按公开价折算，非账单。`,
     ),
   );
-  el("pricing").after(audit);
+  el("breakdown").after(audit);
 }
 el("score-controls").hidden = !scores;
 el("pricing").append(
-  `费用为公开价估算，不是账单。${scores ? `固定输入 TTS 全套约 $${data.fixedTtsUsd.toFixed(5)}，另计一次。听感为 5 分制中位数。` : "正式对比与人工听感待评。"}`,
+  `Agent 费用按六项 token 公开价估算，非账单。每轮均价 = 总费用 ÷ 用户轮数；每分钟 = 总费用 ÷ 原会话分钟数。含打断与工具续答，不含模拟用户或配音。${scores ? `固定输入 TTS ${usd(data.fixedTtsUsd)} 另计。` : ""} `,
   link(data.priceSource, `价格快照 ${data.snapshot} ↗`),
 );
 if (scores) {
@@ -115,6 +98,19 @@ if (scores) {
 const ms = (v) => (v == null ? "无样本" : `${Math.round(v)} ms`);
 function compare() {
   if (smoke) {
+    el("headline").hidden = false;
+    const metric = (label, fn) => [label, ...smoke.totals.map((r) => (r.turns ? fn(r) : "未测"))];
+    table(
+      "totals",
+      ["机器人 · 本次复测", "A · Flash 1", "B · GPT 2.1 Mini"],
+      [
+        metric("每轮均价", (r) => usd(r.money?.perTurn)),
+        metric("每分钟", (r) => usd(r.money?.weightedPerMinute)),
+        metric("Agent 总计", (r) => `${usd(r.money?.total)} · ${r.turns} 轮`),
+        metric("首音中位数", (r) => ms(r.api?.median)),
+        metric("打断停声中位数", (r) => ms(r.stop?.median)),
+      ],
+    );
     const rows = [];
     for (const locale of ["zh-CN", "en-US"]) {
       const calls = models.map((m) => smoke.calls.find((r) => r.locale === locale && r.model === m.model));
@@ -126,9 +122,11 @@ function compare() {
       add("首音范围 · ms", (r) => (r.api ? `${Math.round(r.api.min)}–${Math.round(r.api.max)}` : "无样本"));
       add("播放首音中位数", (r) => ms(r.playMs));
       add("插话后停声", (r) => ms(r.stopMs));
-      add("Agent 单场", (r) => (r.agentUsd == null ? "待核算" : `$${r.agentUsd.toFixed(5)}`));
-      add("Agent USD/min", (r) => (r.perMinute == null ? "待核算" : `$${r.perMinute.toFixed(5)}`));
+      add("Agent 单场", (r) => usd(r.agentUsd));
+      add("每轮均价", (r) => usd(r.agentUsd != null && r.turns ? r.agentUsd / r.turns : null));
+      add("每分钟", (r) => usd(r.perMinute));
     }
+    rows.push(["音频输出 / 百万 tokens", ...models.map((m) => `$${m.output}`)]);
     table("score", ["机器人诊断", "Flash 1", "GPT 2.1 Mini"], rows);
     const last = data.history?.rounds.at(-1);
     const ready = coverage.filter((row) => row.ready).length;
@@ -143,11 +141,14 @@ function compare() {
         p.answers[1].stillDancing === false,
     );
     el("conclusion").textContent =
-      `本次机器人工具匹配：Flash ${matches[0]}，Mini ${matches[1]}。` +
+      `本次仅比较 Advanced 机器人中英文 ${smoke.calls.length} 场。工具匹配：Flash ${matches[0]}，Mini ${matches[1]}。` +
       (new Set(missedStop?.map((p) => p.locale)).size === 2
         ? "中英文插话要求停舞后，下一轮查询显示 Flash 仍在跳舞，Mini 已停止。"
         : "") +
-      `视频来源 ${ready}/${coverage.length} 组达标。${last?.pilots && last.pilotPassed < last.pilots ? "模拟用户偏离任务，自适应验证未通过。" : ""}这些诊断不计入正式配对，不能据此给五类玩具排名。`;
+      `不代表全部玩具表现。`;
+    el("breakdown").querySelector("summary").textContent = "分语言价格、延迟与工具表现";
+    el("example-note").textContent =
+      `视频来源 ${ready}/${coverage.length} 组达标。${last?.pilots && last.pilotPassed < last.pilots ? "自适应试跑偏离任务，不作为固定用例结果。" : ""}正式配对 ${data.verifiedPairs}/100。`;
     return;
   }
   const mode = el("mode").value;
@@ -215,7 +216,8 @@ function compare() {
               : []),
           ]
         : []),
-      metric("加权 USD/min", (r) => (r.usd == null ? "无法核算" : `$${r.usd.toFixed(5)}`)),
+      metric("每轮均价", (r) => usd(r.perTurn)),
+      metric("加权 USD/min", (r) => usd(r.usd)),
       ["音频输出 / 百万 tokens", ...models.map((m) => `$${m.output}`)],
     ],
   );
@@ -240,30 +242,31 @@ function compare() {
 el("mode").onchange = el("scope").onchange = compare;
 compare();
 
-let tier = "basic";
-const players = [el("audio-zh"), el("audio-en")];
-const allPlayers = [...document.querySelectorAll("audio")];
-for (const audio of allPlayers) {
-  audio.onplay = () => allPlayers.filter((p) => p !== audio).forEach((p) => p.pause());
-  if (players.includes(audio))
-    audio.onerror = () => {
-      el("audio-error").textContent = "音频加载失败，请检查网络后重新选择轮次。";
-      el("audio-error").hidden = false;
-    };
+for (const [id, name] of Object.entries(categories)) {
+  for (const selector of ["category", "video-category"]) el(selector).add(new Option(name, id));
 }
-if (data.examples?.length) {
+{
   const names = ["A · Flash 1", "B · GPT 2.1 Mini"];
   const exchange = el("exchange");
-  const languages = el("example-languages");
   const examples = el("examples");
-  el("answers").hidden = el("answer-link").hidden = false;
-  el("demo-nav").href = "#answers";
-  el("example-count").textContent = `${data.examples.length} 组 · ${data.examples.length * 2} 段`;
-  el("example-note").textContent = smoke
-    ? "两次复测使用相同提问、不同配置，不计正式评分。第 2 轮回答被插话打断，未收录；第 3 轮从用户要求停舞开始。"
-    : "同一输入、轮次和重复号的固定回放。预选样本与额外反例分开列出。";
+  const sets = pairs.flatMap((pair) =>
+    pair.ids.map((id, i) => ({
+      ...pair,
+      id,
+      locale: i ? "en-US" : "zh-CN",
+      turns: pair.turns.map((t) => ({ ...t, text: i ? t.en : t.zh, input: t.audio[i] })),
+    })),
+  );
+  const rounds = smoke ? (data.history?.rounds ?? []).filter((r) => r.round && r.tests.length).reverse() : [];
+  const selector = el("validation");
+  rounds.forEach((r, i) => selector.add(new Option(`复测 ${r.round}${i === 0 ? "（最新）" : ""}`, r.round)));
+  selector.hidden = rounds.length < 2;
+  el("example-count").textContent =
+    `${sets.length} 个用例 · ${sum(data.balance, "turnsPerLanguage") * 2} 轮` +
+    (data.examples?.length ? ` · ${data.examples.length} 组试听` : "");
   if (data.demoVoices)
-    el("example-note").textContent += "普通话停舞指令在试听中改为「先停下，灯不变。」；工具结果来自原测试。";
+    el("example-note").textContent +=
+      " 机器人普通话第 3、4 轮提问已改写，仅用于试听。工具结果和价格来自原测试。";
 
   function showTools(pair, group) {
     el("tools-question").textContent = pair.text;
@@ -271,8 +274,14 @@ if (data.examples?.length) {
       `${group} · 第 ${pair.turn} 轮 · ${pair.criterion}${pair.expected ? `（预期一次 ${pair.expected}）` : "（预期不调用）"}`;
     const panels = pair.answers.map((answer, i) => {
       const panel = node("article");
-      const matched = answer.toolMatch ? "调用匹配" : "调用不匹配";
-      panel.append(node("b", names[i]), node("p", `${answer.calls.length} 次 · ${matched}`));
+      const matched = answer.toolMatch == null ? "未判定" : answer.toolMatch ? "调用匹配" : "调用不匹配";
+      panel.append(node("b", names[i]));
+      if (answer.usd != null)
+        panel.append(
+          node("p", `本轮 ${usd(answer.usd, 8)} · ${usd(answer.perMinute)}/分钟`),
+          node("p", `原时长 ${(answer.durationMs / 1000).toFixed(2)} 秒 · 首音 ${ms(answer.apiMs)}`),
+        );
+      panel.append(node("p", `${answer.calls.length} 次 · ${matched}`));
       if (!answer.calls.length) panel.append(node("p", "未调用工具"));
       answer.calls.forEach((call, index) => {
         const item = node("div", undefined, "tool-call");
@@ -315,14 +324,16 @@ if (data.examples?.length) {
   }
   function playbackError() {
     resetPlayer();
-    el("example-error").textContent = "对话音频加载失败，请检查网络后重试。";
+    el("example-error").textContent = "音频加载失败，请检查网络后重试。";
     el("example-error").hidden = false;
   }
   exchange.onerror = playbackError;
   function playButton(pair, answer, i) {
-    const button = node("button", undefined, `play-pair model-${i}`);
-    button.append(node("span", names[i]), node("small", `${answer.seconds.toFixed(1)}s`));
-    button.setAttribute("aria-label", `${names[i]} · ${pair.text} · 播放或暂停完整问答`);
+    const title = answer ? names[i] : "听提问";
+    const button = node("button", undefined, answer ? `play-pair model-${i}` : "play-query");
+    button.append(node("span", title));
+    if (answer) button.append(node("small", `${answer.seconds.toFixed(1)}s`));
+    button.setAttribute("aria-label", `${title} · ${pair.text} · 播放或暂停${answer ? "完整问答" : "提问"}`);
     button.setAttribute("aria-pressed", "false");
     button.onclick = async () => {
       if (active === button && !exchange.paused) {
@@ -332,7 +343,7 @@ if (data.examples?.length) {
       if (active !== button) {
         resetPlayer();
         active = button;
-        exchange.src = `./audio/${answer.name}`;
+        exchange.src = answer ? `./audio/${answer.name}` : `./audio/${pair.input}?v=testsets`;
       }
       try {
         await exchange.play();
@@ -343,114 +354,145 @@ if (data.examples?.length) {
     };
     return button;
   }
-  function showLanguage(button, pairs) {
+  function turnRow(set, t, index, tests, sample, group) {
+    const row = node("div", undefined, "example-row");
+    const q = node("div", undefined, "question");
+    const title = node("strong", t.text);
+    title.lang = set.locale;
+    const check =
+      t.criterion +
+      (t.pause ? ` · 停顿 ${t.pause} ms` : "") +
+      (t.interrupt ? ` · 上轮播放 ${t.interrupt} ms 后插话` : "");
+    const label = node("div", undefined, "turn-label");
+    label.append(node("small", `第 ${index + 1} 轮`), playButton(t));
+    q.append(label, title, node("small", check));
+    row.append(q);
+    const answers = models.map((_, i) => {
+      const bill = tests[i]?.turns.find((item) => item.n === index + 1);
+      const answer = sample?.answers[i];
+      return bill || answer ? { ...bill, ...answer } : null;
+    });
+    if (!answers.every(Boolean)) {
+      row.classList.add("pending");
+      row.append(node("small", scores ? "未选入试听" : "A / B 待测"));
+      return row;
+    }
+    answers.forEach((a, i) => {
+      const panel = node("div", undefined, "turn-result");
+      if (a.name) panel.append(playButton(t, a, i));
+      else panel.append(node("b", `${names[i]} · ${a.interrupted ? "被打断" : "无完整录音"}`));
+      if (a.usd != null) panel.append(node("small", `${usd(a.usd)}/轮 · ${usd(a.perMinute)}/分`));
+      const verdict =
+        a.toolMatch === false
+          ? "调用不匹配"
+          : a.calls?.some((c) => c.result.error)
+            ? "工具报错"
+            : a.toolMatch
+              ? "调用匹配"
+              : "";
+      if (verdict) panel.append(node("small", verdict, verdict === "调用匹配" ? "match" : "mismatch"));
+      row.append(panel);
+    });
+    if (answers.every((a) => a.calls)) {
+      const detail = node("button", "工具详情", "tool-button");
+      detail.setAttribute("aria-haspopup", "dialog");
+      detail.setAttribute("aria-label", `工具详情 · ${group} · ${t.text}`);
+      detail.onclick = () => showTools({ ...t, turn: index + 1, expected: t.expected, answers }, group);
+      row.append(detail);
+    }
+    return row;
+  }
+
+  function showSets() {
     resetPlayer();
-    allPlayers.forEach((audio) => audio.pause());
-    for (const option of languages.children) option.setAttribute("aria-pressed", String(option === button));
-    examples.replaceChildren();
-    const groupName = (p) =>
-      smoke
-        ? p.validationRound
-          ? `机器人诊断 · 复测 ${p.validationRound}`
-          : "机器人诊断"
-        : p.kind === "failure"
-          ? "失败反例"
-          : "预选样本";
-    for (const group of new Set(pairs.map(groupName))) {
-      const panel = node("div", undefined, "panel");
-      examples.append(node("h3", group), panel);
-      for (const pair of pairs.filter((p) => groupName(p) === group)) {
-        const row = node("div", undefined, "example-row");
-        const question = node("div", undefined, "question");
-        const title = node("strong", pair.text);
-        title.lang = pair.locale;
-        question.append(
-          node(
-            "small",
-            `${pair.tier === "basic" ? "Basic" : "Advanced"} · ${smoke && pair.tier === "basic" ? "单轮探针" : `第 ${pair.turn} 轮`}`,
-          ),
-          title,
+    const round = rounds.find((r) => r.round === Number(selector.value));
+    const clips = new Map(
+      (data.examples ?? [])
+        .filter((p) => !round || p.validationRound === round.round)
+        .map((p) => [p.input, p]),
+    );
+    const term = el("test-search").value.trim().toLowerCase();
+    const list = sets
+      .map((set) => {
+        const tests = models.map((m) =>
+          round?.tests.find((r) => r.caseId === set.id && r.model === m.model && r.repeat === 1),
         );
-        const detail = node("button", "工具详情", "tool-button");
-        detail.setAttribute("aria-haspopup", "dialog");
-        detail.setAttribute("aria-label", `工具详情 · ${group} · ${pair.text}`);
-        detail.onclick = () => showTools(pair, group);
-        row.append(question, ...pair.answers.map((answer, i) => playButton(pair, answer, i)), detail);
-        panel.append(row);
+        const tested = tests.every(Boolean) || set.turns.some((t) => clips.has(t.input));
+        return { set, tests, tested };
+      })
+      .filter(
+        ({ set, tested }) =>
+          (!el("test-language").value || set.locale === el("test-language").value) &&
+          (!el("tier").value || set.tier === el("tier").value) &&
+          (!el("category").value || set.category === el("category").value) &&
+          (!el("test-state").value || tested === (el("test-state").value === "tested")) &&
+          (!term ||
+            [set.id, set.goal, categories[set.category], ...set.turns.map((t) => t.text)].some((s) =>
+              s.toLowerCase().includes(term),
+            )),
+      )
+      .sort(
+        (a, b) =>
+          Number(b.tested) - Number(a.tested) || (a.tested ? b.set.turns.length - a.set.turns.length : 0),
+      );
+    const turns = list.flatMap(({ set }) => set.turns);
+    const playable = turns.filter((t) => clips.has(t.input)).length;
+    const testedTurns = list.filter((r) => r.tested).reduce((n, r) => n + r.set.turns.length, 0);
+    el("test-count").textContent = list.length
+      ? `显示 ${list.length} 个用例 · ${turns.length} 轮　|　完整 A/B ${playable} 轮` +
+        (smoke
+          ? ` · 被打断 ${list.filter(({ tests }) => tests.every(Boolean)).reduce((n, { tests }) => n + tests[0].turns.filter((t) => t.interrupted).length, 0)} 轮 · 待测 ${turns.length - testedTurns} 轮`
+          : "")
+      : "没有符合条件的测试用例。";
+    examples.replaceChildren();
+    for (const { set, tests, tested } of list) {
+      const card = node("details", undefined, "panel test-case");
+      card.open = tested || !!term;
+      card.dataset.case = set.id;
+      const group = `${language(set)} · ${set.tier === "basic" ? "Basic" : "Advanced"} · ${categories[set.category]}`;
+      const summary = node("summary");
+      summary.append(
+        node("b", set.goal),
+        node("span", `${group} · ${set.turns.length} 轮`),
+        node(
+          "small",
+          tested ? (round ? `复测 ${round.round}` : "有试听") : scores ? "未选入试听" : "待测",
+          tested ? "tested" : "",
+        ),
+      );
+      card.append(summary);
+      card.ontoggle = () => {
+        if (!card.open && active && card.contains(active)) resetPlayer();
+      };
+      if (tests.every(Boolean)) {
+        const prices = node("div", undefined, "case-prices");
+        tests.forEach((test, i) =>
+          prices.append(
+            node(
+              "small",
+              `${names[i]}　${usd(test.money?.perTurn)}/轮 · ${usd(test.money?.weightedPerMinute)}/分`,
+            ),
+          ),
+        );
+        card.append(prices);
       }
+      set.turns.forEach((t, index) => card.append(turnRow(set, t, index, tests, clips.get(t.input), group)));
+      const refs = node("p", "玩法参考 · ", "refs");
+      for (const ref of set.refs) {
+        const video = videos.find((s) => s.id === ref.id);
+        const clip = video.clips.find((c) => c.start === ref.from);
+        const refLink = link(clip.href, `${language(video)} ${video.product} ${stamp(ref.from)} ↗`);
+        refLink.title = `${clip.intent} → ${clip.behavior}`;
+        refs.append(refLink, "　");
+      }
+      card.append(refs);
+      examples.append(card);
     }
   }
-  for (const locale of new Set(data.examples.map((p) => p.locale))) {
-    const pairs = data.examples.filter((p) => p.locale === locale);
-    const button = node("button", `${language({ locale })} · ${pairs.length}`);
-    button.onclick = () => showLanguage(button, pairs);
-    languages.append(button);
-  }
-  languages.firstElementChild.click();
+  for (const select of el("test-filters").querySelectorAll("select")) select.onchange = showSets;
+  el("test-search").oninput = showSets;
+  showSets();
 }
-for (const [id, name] of Object.entries(categories)) {
-  for (const selector of ["category", "video-category"]) el(selector).add(new Option(name, id));
-}
-function showTurn(pair, n) {
-  const t = pair.turns[n];
-  [...el("turns").children].forEach((b, i) => b.setAttribute("aria-pressed", String(i === n)));
-  el("zh").textContent = t.zh;
-  el("en").textContent = t.en;
-  el("audio-error").hidden = true;
-  players.forEach((audio, i) => {
-    audio.pause();
-    audio.src = `./audio/${t.audio[i]}${data.demoVoices ? "?v=xiaoke" : ""}`;
-  });
-  el("check").textContent =
-    `验收：${t.criterion}${t.pause ? `  ·  句中停顿 ${t.pause} ms` : ""}${t.interrupt ? `  ·  上轮播放 ${t.interrupt} ms 后尝试打断` : ""}`;
-}
-function scenario() {
-  const pair = pairs[Number(el("scenario").value)];
-  el("turns").replaceChildren();
-  pair.turns.forEach((_, i) => {
-    const button = node("button", `第 ${i + 1} 轮`);
-    button.onclick = () => showTurn(pair, i);
-    el("turns").append(button);
-  });
-  el("refs").replaceChildren("玩法参考 · ");
-  for (const ref of pair.refs) {
-    const video = videos.find((s) => s.id === ref.id);
-    const clip = video.clips.find((c) => c.start === ref.from);
-    const refLink = link(clip.href, `${language(video)} ${video.product} ${stamp(ref.from)} ↗`);
-    refLink.title = `${clip.intent} → ${clip.behavior}`;
-    el("refs").append(refLink, "　");
-  }
-  showTurn(pair, 0);
-}
-function selectTier(next) {
-  tier = next;
-  for (const button of el("tiers").children)
-    button.setAttribute("aria-pressed", String(button.dataset.tier === tier));
-  el("scenario").replaceChildren();
-  pairs.forEach((p, i) => {
-    if (p.tier === tier && p.category === el("category").value)
-      el("scenario").add(new Option(`${p.goal} · ${p.turns.length} 轮`, i));
-  });
-  scenario();
-}
-for (const [id, title, desc] of [
-  ["basic", "Basic · 基础玩具", "1–3 轮，简短问答、简单指令与短时记忆"],
-  ["advanced", "Advanced · 进阶玩具", "4–8 轮，约束更新、打断恢复与多步任务"],
-]) {
-  const subset = data.balance.filter((row) => row.tier === id);
-  const button = node("button");
-  button.dataset.tier = id;
-  button.append(
-    node("strong", title),
-    node("span", desc),
-    node("small", `每种语言 ${sum(subset, "pairs")} 条 · ${sum(subset, "turnsPerLanguage")} 轮`),
-  );
-  button.onclick = () => selectTier(id);
-  el("tiers").append(button);
-}
-el("scenario").onchange = scenario;
-el("category").onchange = () => selectTier(tier);
-selectTier(tier);
 
 function videoSummary(locale) {
   const rows = coverage.filter((g) => g.locale === locale);
