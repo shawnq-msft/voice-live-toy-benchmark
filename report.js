@@ -60,7 +60,7 @@ el("voice-profile").textContent =
   `${scores ? "实测音色" : "测试配置"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。`;
 el("audio-source").textContent =
   scores || smoke
-    ? `这里播放 Azure TTS ${userVoice} 的双语输入，不含视频原声。`
+    ? `这里只播放 Azure TTS ${userVoice} 的双语提问，不含模型回答或视频原声。`
     : `当前为本地合成的试听样本（中文 Huihui、英文 Zira），不是${userVoice}、模型回答或实测录音。`;
 if (smoke) {
   el("voice-profile").after(
@@ -129,7 +129,10 @@ function compare() {
       return calls.length ? `${sum(calls, "toolMatches")}/${sum(calls, "turns")}` : "未测";
     });
     const missedStop = data.examples?.filter(
-      (p) => p.answers[0].stillDancing === true && p.answers[1].stillDancing === false,
+      (p) =>
+        p.validationRound === last?.round &&
+        p.answers[0].stillDancing === true &&
+        p.answers[1].stillDancing === false,
     );
     el("conclusion").textContent =
       `本次机器人工具匹配：Flash ${matches[0]}，Mini ${matches[1]}。` +
@@ -234,46 +237,146 @@ const players = [el("audio-zh"), el("audio-en")];
 const allPlayers = [...document.querySelectorAll("audio")];
 for (const audio of allPlayers) {
   audio.onplay = () => allPlayers.filter((p) => p !== audio).forEach((p) => p.pause());
-  audio.onerror = () => {
-    const error = el(players.includes(audio) ? "audio-error" : "example-error");
-    error.textContent = "音频加载失败，请检查网络后重新选择轮次。";
-    error.hidden = false;
-  };
+  if (players.includes(audio))
+    audio.onerror = () => {
+      el("audio-error").textContent = "音频加载失败，请检查网络后重新选择轮次。";
+      el("audio-error").hidden = false;
+    };
 }
 if (data.examples?.length) {
+  const names = ["A · Flash 1", "B · GPT 2.1 Mini"];
+  const exchange = el("exchange");
+  const languages = el("example-languages");
+  const examples = el("examples");
   el("answers").hidden = el("answer-link").hidden = false;
-  el("example-count").textContent = `${data.examples.length} 组 · ${smoke ? "仅冒烟反例" : "固定回放"}`;
+  el("demo-nav").href = "#answers";
+  el("example-count").textContent = `${data.examples.length} 组 · ${data.examples.length * 2} 段`;
   el("example-note").textContent = smoke
-    ? "听到玩具说“停了”，不等于执行了停止动作。对照语音、工具调用和下一轮的模拟设备状态。反例不计入正式预选的 20 组。"
-    : "预先固定选样顺序，同一输入、同一轮次、同一次重复；额外失败反例单列。";
-  data.examples.forEach((p, i) =>
-    el("example").add(
-      new Option(
-        `${p.kind === "failure" ? "反例" : "预选"} · ${language(p)} · ${categories[p.category]} · ${p.tier} · 第 ${p.turn} 轮`,
-        i,
-      ),
-    ),
-  );
-  const show = () => {
-    const p = data.examples[Number(el("example").value)];
-    allPlayers.forEach((audio) => audio.pause());
-    el("example-error").hidden = true;
-    el("example-question").textContent = `用户 · ${p.text}`;
-    el("example-user").src = `./audio/${p.input}`;
-    el("example-check").textContent = `验收：${p.criterion} · 第 ${p.repeat} 次`;
-    ["flash", "mini"].forEach((id, i) => {
-      const a = p.answers[i];
-      el(`answer-${id}`).src = `./audio/${a.name}`;
-      el(`${id}-note`).textContent =
-        a.calls || a.toolMatch === false
-          ? `工具调用 ${a.calls} 次 · ${a.toolMatch ? "匹配" : "未匹配"}`
-          : "实际播放录音";
-      if (a.stillDancing != null)
-        el(`${id}-note`).textContent += ` · 下一轮查询：${a.stillDancing ? "仍在跳舞" : "已停舞"}`;
+    ? "两次复测使用相同提问、不同配置，不计正式评分。第 2 轮回答被插话打断，未收录；第 3 轮从用户要求停舞开始。"
+    : "同一输入、轮次和重复号的固定回放。预选样本与额外反例分开列出。";
+
+  function showTools(pair, group) {
+    el("tools-question").textContent = pair.text;
+    el("tools-target").textContent =
+      `${group} · 第 ${pair.turn} 轮 · ${pair.criterion}${pair.expected ? `（预期一次 ${pair.expected}）` : "（预期不调用）"}`;
+    const panels = pair.answers.map((answer, i) => {
+      const panel = node("article");
+      const matched = answer.toolMatch ? "调用匹配" : "调用不匹配";
+      panel.append(node("b", names[i]), node("p", `${answer.calls.length} 次 · ${matched}`));
+      if (!answer.calls.length) panel.append(node("p", "未调用工具"));
+      answer.calls.forEach((call, index) => {
+        const item = node("div", undefined, "tool-call");
+        const light = { green: "绿灯", blue: "蓝灯", off: "灯已关" }[call.result.light];
+        const outcome = call.result.error
+          ? `失败：${call.result.error}`
+          : `成功 · ${light} · ${call.result.dancing ? "跳舞中" : "未跳舞"}`;
+        item.append(
+          node("strong", `#${index + 1} · +${(call.atMs / 1000).toFixed(2)} s · ${outcome}`),
+          node("code", `toy_control(${JSON.stringify({ action: call.action })})`),
+          node("code", `返回 ${JSON.stringify(call.result)}`),
+        );
+        panel.append(item);
+      });
+      if (answer.stillDancing != null)
+        panel.append(node("p", `下一轮查询：${answer.stillDancing ? "仍在跳舞" : "已停舞"}`));
+      return panel;
     });
-  };
-  el("example").onchange = show;
-  show();
+    el("tools-models").replaceChildren(...panels);
+    el("tools").showModal();
+    el("tools").scrollTop = 0;
+  }
+
+  let active;
+  function updatePlay() {
+    if (!active) return;
+    active.setAttribute("aria-pressed", String(!exchange.paused));
+    const fraction = exchange.duration && !exchange.ended ? exchange.currentTime / exchange.duration : 0;
+    active.style.setProperty("--progress", `${100 * fraction}%`);
+  }
+  for (const event of ["play", "pause", "timeupdate", "ended"]) exchange.addEventListener(event, updatePlay);
+  function resetPlayer() {
+    exchange.pause();
+    if (active) {
+      active.setAttribute("aria-pressed", "false");
+      active.style.removeProperty("--progress");
+      active = undefined;
+    }
+    el("example-error").hidden = true;
+  }
+  function playbackError() {
+    resetPlayer();
+    el("example-error").textContent = "对话音频加载失败，请检查网络后重试。";
+    el("example-error").hidden = false;
+  }
+  exchange.onerror = playbackError;
+  function playButton(pair, answer, i) {
+    const button = node("button", undefined, `play-pair model-${i}`);
+    button.append(node("span", names[i]), node("small", `${answer.seconds.toFixed(1)}s`));
+    button.setAttribute("aria-label", `${names[i]} · ${pair.text} · 播放或暂停完整问答`);
+    button.setAttribute("aria-pressed", "false");
+    button.onclick = async () => {
+      if (active === button && !exchange.paused) {
+        exchange.pause();
+        return;
+      }
+      if (active !== button) {
+        resetPlayer();
+        active = button;
+        exchange.src = `./audio/${answer.name}`;
+      }
+      try {
+        await exchange.play();
+      } catch (error) {
+        if (active !== button || error.name === "AbortError") return;
+        playbackError();
+      }
+    };
+    return button;
+  }
+  function showLanguage(button, pairs) {
+    resetPlayer();
+    allPlayers.forEach((audio) => audio.pause());
+    for (const option of languages.children) option.setAttribute("aria-pressed", String(option === button));
+    examples.replaceChildren();
+    const groupName = (p) =>
+      smoke
+        ? p.validationRound
+          ? `机器人诊断 · 复测 ${p.validationRound}`
+          : "机器人诊断"
+        : p.kind === "failure"
+          ? "失败反例"
+          : "预选样本";
+    for (const group of new Set(pairs.map(groupName))) {
+      const panel = node("div", undefined, "panel");
+      examples.append(node("h3", group), panel);
+      for (const pair of pairs.filter((p) => groupName(p) === group)) {
+        const row = node("div", undefined, "example-row");
+        const question = node("div", undefined, "question");
+        const title = node("strong", pair.text);
+        title.lang = pair.locale;
+        question.append(
+          node(
+            "small",
+            `${pair.tier === "basic" ? "Basic" : "Advanced"} · ${smoke && pair.tier === "basic" ? "单轮探针" : `第 ${pair.turn} 轮`}`,
+          ),
+          title,
+        );
+        const detail = node("button", "工具详情", "tool-button");
+        detail.setAttribute("aria-haspopup", "dialog");
+        detail.setAttribute("aria-label", `工具详情 · ${group} · ${pair.text}`);
+        detail.onclick = () => showTools(pair, group);
+        row.append(question, ...pair.answers.map((answer, i) => playButton(pair, answer, i)), detail);
+        panel.append(row);
+      }
+    }
+  }
+  for (const locale of new Set(data.examples.map((p) => p.locale))) {
+    const pairs = data.examples.filter((p) => p.locale === locale);
+    const button = node("button", `${language({ locale })} · ${pairs.length}`);
+    button.onclick = () => showLanguage(button, pairs);
+    languages.append(button);
+  }
+  languages.firstElementChild.click();
 }
 for (const [id, name] of Object.entries(categories)) {
   for (const selector of ["category", "video-category"]) el(selector).add(new Option(name, id));
