@@ -206,6 +206,20 @@ section > p {
   font-weight: 600;
   padding: 5px 13px;
 }
+#answer-link[hidden],
+#answers[hidden] {
+  display: none;
+}
+#answers .voices {
+  margin-top: 20px;
+}
+#answers .voices p {
+  margin: 6px 0;
+}
+#score td,
+#score th {
+  overflow-wrap: anywhere;
+}
 .panel {
   border: 1px solid var(--line);
   border-radius: 20px;
@@ -418,6 +432,10 @@ footer {
   .quick {
     font-size: 13px;
     gap: 12px;
+    flex-wrap: wrap;
+  }
+  .quick a {
+    white-space: nowrap;
   }
   .action {
     padding: 10px 14px;

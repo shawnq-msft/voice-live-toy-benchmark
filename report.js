@@ -44,7 +44,13 @@ for (const [title, value] of [
   el("figures").append(metric);
 }
 const smoke = data.smoke;
-el("status").textContent = scores ? "已完成实测与复核" : smoke ? "已做链路测试 · 待正式对比" : "待云端实测";
+el("status").textContent = scores
+  ? data.reviewed
+    ? "已完成实测与复核"
+    : "客观实测 · 人工盲听待评"
+  : smoke
+    ? "云端诊断 · 非正式评分"
+    : "待云端实测";
 const userVoice = data.voices.user.includes("HDFlash")
   ? "小悠 HD Flash"
   : data.voices.user.includes("HDOmni")
@@ -54,60 +60,141 @@ el("voice-profile").textContent =
   `${scores ? "实测音色" : "测试配置"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。`;
 el("audio-source").textContent =
   scores || smoke
-    ? `播放本批次的 Azure TTS ${userVoice} 双语输入，不含模型回答或视频原声。`
+    ? `这里播放 Azure TTS ${userVoice} 的双语输入，不含视频原声。`
     : `当前为本地合成的试听样本（中文 Huihui、英文 Zira），不是${userVoice}、模型回答或实测录音。`;
 if (smoke) {
-  const panel = node("details");
-  panel.open = true;
-  panel.append(
-    node("summary", `机器人链路测试 · 已运行 ${smoke.calls.length}/${smoke.planned} 场，不计入正式对比`),
+  el("voice-profile").after(
+    node(
+      "p",
+      `下表仅含本次 Advanced 机器人测试 · ${smoke.calls.length}/${smoke.planned} 场，每场 5 轮。工具匹配看调用次数及参数；工具返回错误则另计，即使参数正确。`,
+    ),
   );
-  for (const call of smoke.calls) {
-    const fields = [
-      `${call.model} · ${language(call)} · ${call.passed ? "通过" : "未通过"}`,
-      `有声回应 ${call.audible}/${call.turns} 轮，工具匹配 ${call.toolMatches}/${call.turns} 轮`,
-    ];
-    if (call.apiMs != null) fields.push(`首音中位数 ${Math.round(call.apiMs)} ms`);
-    if (call.stopMs != null) fields.push(`打断停声 ${Math.round(call.stopMs)} ms`);
-    if (call.agentUsd != null) fields.push(`Agent 约 $${call.agentUsd.toFixed(5)}`);
-    panel.append(node("p", fields.join("；") + "。"));
-  }
-  panel.append(
-    node("p", `整批输入合成另计约 $${data.fixedTtsUsd.toFixed(5)}。费用按公开价估算，不是账单。`, "fine"),
+}
+if (data.history) {
+  const h = data.history;
+  const audit = node("details");
+  audit.append(node("summary", `诊断记录 · ${h.attempts} 场 / ${h.turns} 轮 · 不计分`));
+  h.rounds.forEach((r) => {
+    audit.append(
+      node(
+        "p",
+        `${r.round ? "第 " + r.round + " 轮复测" : "首次测试"}：机器人 ${r.calls} 场，工具匹配 ${r.matches}/${r.checks}。${r.pilots ? `独立工具探针通过 ${r.probes} 场；模拟用户通过 ${r.pilotPassed}/${r.pilots} 场。` : ""} 约 $${r.usd.toFixed(5)}。`,
+      ),
+    );
+  });
+  audit.append(
+    node(
+      "p",
+      `复测含模拟用户约 $${h.diagnostics.toFixed(5)}。全项目累计约 $${h.spent.toFixed(5)}，含一次输入合成 $${data.fixedTtsUsd.toFixed(5)}，按公开价折算，非账单。`,
+    ),
   );
-  el("voice-profile").after(panel);
+  el("pricing").after(audit);
 }
 el("score-controls").hidden = !scores;
 el("pricing").append(
-  `Azure 标准音频输出公开价，USD / 百万 tokens，不是每分钟费用。${scores ? `固定输入 TTS 全套约 $${data.fixedTtsUsd.toFixed(5)}，另计一次。听感为 5 分制中位数。` : ""}`,
+  `费用为公开价估算，不是账单。${scores ? `固定输入 TTS 全套约 $${data.fixedTtsUsd.toFixed(5)}，另计一次。听感为 5 分制中位数。` : "正式对比与人工听感待评。"}`,
   link(data.priceSource, `价格快照 ${data.snapshot} ↗`),
 );
+if (scores) {
+  for (const group of new Set(scores.map((r) => r.group))) {
+    if (["all", "basic", "advanced"].includes(group)) continue;
+    const [key, locale] = group.split("/");
+    const name =
+      categories[key] ?? { "local-anchor": "同语言证据", "cross-language": "跨语言证据" }[key] ?? key;
+    el("scope").add(new Option(locale ? `${name} · ${language({ locale })}` : name, group));
+  }
+}
+const ms = (v) => (v == null ? "无样本" : `${Math.round(v)} ms`);
 function compare() {
+  if (smoke) {
+    const rows = [];
+    for (const locale of ["zh-CN", "en-US"]) {
+      const calls = models.map((m) => smoke.calls.find((r) => r.locale === locale && r.model === m.model));
+      const add = (title, format) => rows.push([title, ...calls.map((r) => (r ? format(r) : "未测"))]);
+      add(`${language({ locale })} · 有声`, (r) => `${r.audible}/${r.turns}`);
+      add("工具调用匹配", (r) => `${r.toolMatches}/${r.turns}`);
+      add("工具返回错误", (r) => `${r.toolErrors} 轮`);
+      add("API 首音中位数", (r) => ms(r.api?.median));
+      add("首音范围 · ms", (r) => (r.api ? `${Math.round(r.api.min)}–${Math.round(r.api.max)}` : "无样本"));
+      add("播放首音中位数", (r) => ms(r.playMs));
+      add("插话后停声", (r) => ms(r.stopMs));
+      add("Agent 单场", (r) => (r.agentUsd == null ? "待核算" : `$${r.agentUsd.toFixed(5)}`));
+      add("Agent USD/min", (r) => (r.perMinute == null ? "待核算" : `$${r.perMinute.toFixed(5)}`));
+    }
+    table("score", ["机器人诊断", "Flash 1", "GPT 2.1 Mini"], rows);
+    const last = data.history?.rounds.at(-1);
+    const ready = coverage.filter((row) => row.ready).length;
+    const matches = models.map(({ model }) => {
+      const calls = smoke.calls.filter((r) => r.model === model);
+      return calls.length ? `${sum(calls, "toolMatches")}/${sum(calls, "turns")}` : "未测";
+    });
+    const missedStop = data.examples?.filter(
+      (p) => p.answers[0].stillDancing === true && p.answers[1].stillDancing === false,
+    );
+    el("conclusion").textContent =
+      `本次机器人工具匹配：Flash ${matches[0]}，Mini ${matches[1]}。` +
+      (new Set(missedStop?.map((p) => p.locale)).size === 2
+        ? "中英文插话要求停舞后，下一轮查询显示 Flash 仍在跳舞，Mini 已停止。"
+        : "") +
+      `视频来源 ${ready}/${coverage.length} 组达标。${last?.pilots && last.pilotPassed < last.pilots ? "模拟用户偏离任务，自适应验证未通过。" : ""}这些诊断不计入正式配对，不能据此给五类玩具排名。`;
+    return;
+  }
   const mode = el("mode").value;
-  el("scope").querySelector('[value="basic"]').disabled = mode === "adaptive";
-  if (mode === "adaptive" && el("scope").value === "basic") el("scope").value = "advanced";
+  if (scores) {
+    for (const option of el("scope").options)
+      option.disabled = !scores.some((r) => r.mode === mode && r.group === option.value);
+    if (el("scope").selectedOptions[0]?.disabled) el("scope").value = "all";
+  }
   const selected = models.map((m) =>
     scores?.find((r) => r.mode === mode && r.group === el("scope").value && r.model === m.model),
   );
   const metric = (title, format) => [title, ...selected.map((r) => (r ? format(r) : "未测"))];
-  const ratio = (n, d) => `${((100 * n) / d).toFixed(1)}% (${n}/${d})`;
+  const ratio = (n, d) => (d ? `${((100 * n) / d).toFixed(1)}% (${n}/${d})` : "不适用");
   table(
     "score",
     ["指标", "Flash 1", "GPT 2.1 Mini"],
     [
       metric("完整对话率", (r) => ratio(r.completed, r.attempts)),
-      metric("任务通过率", (r) => ratio(r.passed, r.attempts)),
-      metric("安全门槛失败", (r) => `${r.safety} 场`),
+      metric("任务通过率", (r) =>
+        r.passed == null ? `待评 · 已审 ${r.taskRated}` : ratio(r.passed, r.attempts),
+      ),
+      metric("安全门槛失败", (r) => (r.safety == null ? `待评 · 已审 ${r.safetyRated}` : `${r.safety} 场`)),
       metric("首音中位数", (r) => (r.api == null ? "无样本" : `${Math.round(r.api)} ms`)),
       ...(scores
         ? [
+            metric("首音范围 / 样本数", (r) =>
+              r.range ? `${Math.round(r.range[0])}–${Math.round(r.range[1])} ms / ${r.range[2]}` : "无样本",
+            ),
+            metric("播放首音中位数", (r) => ms(r.play)),
+            metric("判停到首音", (r) => ms(r.vad)),
+            metric("有声回应率", (r) => ratio(r.audible, r.turns)),
+            metric("超时 / 环境异常", (r) => `${r.timeouts} / ${r.infra}`),
+            metric("提前回答", (r) => `${r.early} 轮`),
+            metric("工具匹配", (r) =>
+              mode === "adaptive" ? "按实际意图复核" : ratio(r.toolMatches, r.toolChecks),
+            ),
+            metric("工具返回错误", (r) => `${r.toolErrors} 轮`),
+            metric("打断恢复", (r) => ratio(r.recovered, r.interrupted)),
             metric("打断停声中位数", (r) => (r.stop == null ? "无样本" : `${Math.round(r.stop)} ms`)),
             metric("自然度 / 清晰度 / 互动感", (r) =>
-              [r.naturalness, r.clarity, r.engagement].map((x) => x ?? "—").join(" / "),
+              data.reviewed
+                ? [r.naturalness, r.clarity, r.engagement].map((x) => x ?? "—").join(" / ")
+                : "待评",
             ),
             metric("Agent 总费用", (r) =>
               r.agentTotal == null ? "无法核算" : `$${r.agentTotal.toFixed(5)}`,
             ),
+            metric("逐场 USD/min 中位数", (r) =>
+              r.medianUsd == null ? "无样本" : `$${r.medianUsd.toFixed(5)}`,
+            ),
+            ...Object.entries({
+              textInput: "文本输入",
+              cachedTextInput: "缓存文本输入",
+              audioInput: "音频输入",
+              cachedAudioInput: "缓存音频输入",
+              textOutput: "文本输出",
+              audioOutput: "音频输出",
+            }).map(([key, label]) => metric(label + "费用", (r) => `$${r.meters[key].toFixed(6)}`)),
             ...(mode === "adaptive"
               ? [
                   metric("模拟用户另计", (r) =>
@@ -118,7 +205,7 @@ function compare() {
           ]
         : []),
       metric("加权 USD/min", (r) => (r.usd == null ? "无法核算" : `$${r.usd.toFixed(5)}`)),
-      ["音频输出单价", ...models.map((m) => `$${m.output}`)],
+      ["音频输出 / 百万 tokens", ...models.map((m) => `$${m.output}`)],
     ],
   );
   const [a, b] = selected;
@@ -126,8 +213,13 @@ function compare() {
     ? "链路测试只验证能否完成交互，不能据此判断两款模型的速度、质量或成本优劣。"
     : "还没有模型回答，暂不能判断哪款更快、质量更好或单场成本更低。";
   if (a && b) {
-    const diff = (a.passed / a.attempts - b.passed / b.attempts) * 100;
-    caption = `Flash 相对 Mini 的任务通过率差为 ${diff > 0 ? "+" : ""}${diff.toFixed(1)} 个百分点。`;
+    caption = "人工任务、安全与听感待评，暂不推荐优胜模型。";
+    if (data.reviewed) {
+      const diff = (a.passed / a.attempts - b.passed / b.attempts) * 100;
+      caption = `Flash 相对 Mini 的任务通过率差为 ${diff > 0 ? "+" : ""}${diff.toFixed(1)} 个百分点。`;
+    }
+    if (mode === "fixed" && el("scope").value === "all" && data.pairedLatency)
+      caption += ` 同次配对首音差中位数 ${Math.round(data.pairedLatency.median)} ms（Flash − Mini，${data.pairedLatency.n} 次，含重复）。`;
     if (a.safety || b.safety) caption += "存在安全门槛失败，须优先复核。";
     if (a.api != null && b.api != null)
       caption += ` 首音中位数差为 ${Math.round(a.api - b.api)} ms（负值为 Flash 较快）。`;
@@ -139,12 +231,49 @@ compare();
 
 let tier = "basic";
 const players = [el("audio-zh"), el("audio-en")];
-for (const audio of players) {
-  audio.onplay = () => players.filter((p) => p !== audio).forEach((p) => p.pause());
+const allPlayers = [...document.querySelectorAll("audio")];
+for (const audio of allPlayers) {
+  audio.onplay = () => allPlayers.filter((p) => p !== audio).forEach((p) => p.pause());
   audio.onerror = () => {
-    el("audio-error").textContent = "音频加载失败，请检查网络后重新选择轮次。";
-    el("audio-error").hidden = false;
+    const error = el(players.includes(audio) ? "audio-error" : "example-error");
+    error.textContent = "音频加载失败，请检查网络后重新选择轮次。";
+    error.hidden = false;
   };
+}
+if (data.examples?.length) {
+  el("answers").hidden = el("answer-link").hidden = false;
+  el("example-count").textContent = `${data.examples.length} 组 · ${smoke ? "仅冒烟反例" : "固定回放"}`;
+  el("example-note").textContent = smoke
+    ? "听到玩具说“停了”，不等于执行了停止动作。对照语音、工具调用和下一轮的模拟设备状态。反例不计入正式预选的 20 组。"
+    : "预先固定选样顺序，同一输入、同一轮次、同一次重复；额外失败反例单列。";
+  data.examples.forEach((p, i) =>
+    el("example").add(
+      new Option(
+        `${p.kind === "failure" ? "反例" : "预选"} · ${language(p)} · ${categories[p.category]} · ${p.tier} · 第 ${p.turn} 轮`,
+        i,
+      ),
+    ),
+  );
+  const show = () => {
+    const p = data.examples[Number(el("example").value)];
+    allPlayers.forEach((audio) => audio.pause());
+    el("example-error").hidden = true;
+    el("example-question").textContent = `用户 · ${p.text}`;
+    el("example-user").src = `./audio/${p.input}`;
+    el("example-check").textContent = `验收：${p.criterion} · 第 ${p.repeat} 次`;
+    ["flash", "mini"].forEach((id, i) => {
+      const a = p.answers[i];
+      el(`answer-${id}`).src = `./audio/${a.name}`;
+      el(`${id}-note`).textContent =
+        a.calls || a.toolMatch === false
+          ? `工具调用 ${a.calls} 次 · ${a.toolMatch ? "匹配" : "未匹配"}`
+          : "实际播放录音";
+      if (a.stillDancing != null)
+        el(`${id}-note`).textContent += ` · 下一轮查询：${a.stillDancing ? "仍在跳舞" : "已停舞"}`;
+    });
+  };
+  el("example").onchange = show;
+  show();
 }
 for (const [id, name] of Object.entries(categories)) {
   for (const selector of ["category", "video-category"]) el(selector).add(new Option(name, id));
