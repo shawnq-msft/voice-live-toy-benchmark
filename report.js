@@ -57,11 +57,19 @@ const userVoice = data.voices.user.includes("HDFlash")
     ? "小悠 HD Omni"
     : "小悠 HD";
 el("voice-profile").textContent =
-  `${scores ? "实测音色" : "测试配置"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。`;
+  `${scores || smoke ? "原始实测" : "测试配置"}：模拟用户 · Azure TTS ${userVoice}；两款 Agent · Xiaoke HD Flash。` +
+  (data.demoVoices ? "换声试听未重跑模型，不改变下表指标。" : "");
 el("audio-source").textContent =
   scores || smoke
     ? `这里只播放 Azure TTS ${userVoice} 的双语提问，不含模型回答或视频原声。`
     : `当前为本地合成的试听样本（中文 Huihui、英文 Zira），不是${userVoice}、模型回答或实测录音。`;
+if (data.demoVoices) {
+  el("audio-source").textContent = "测试员 · Xiaoke HD Flash。这里只播放中英文提问，不含模型回答。";
+  el("example-source").textContent =
+    `测试员 Xiaoke HD Flash → 玩具 Yunxi（${data.demoVoices.role}）。按原回答转写重配音，保留原问答间隔。`;
+  el("tools-clock").textContent =
+    "时间从原实测中用户开口算起，与重配音不完全同步。调用及返回值来自本地模拟设备。";
+}
 if (smoke) {
   el("voice-profile").after(
     node(
@@ -85,7 +93,7 @@ if (data.history) {
   audit.append(
     node(
       "p",
-      `复测含模拟用户约 $${h.diagnostics.toFixed(5)}。全项目累计约 $${h.spent.toFixed(5)}，含一次输入合成 $${data.fixedTtsUsd.toFixed(5)}，按公开价折算，非账单。`,
+      `复测含模拟用户约 $${h.diagnostics.toFixed(5)}。全项目累计约 $${h.spent.toFixed(5)}，含原输入合成 $${data.fixedTtsUsd.toFixed(5)}${h.dubbing ? `、试听配音 $${h.dubbing.toFixed(5)}` : ""}，按公开价折算，非账单。`,
     ),
   );
   el("pricing").after(audit);
@@ -254,6 +262,8 @@ if (data.examples?.length) {
   el("example-note").textContent = smoke
     ? "两次复测使用相同提问、不同配置，不计正式评分。第 2 轮回答被插话打断，未收录；第 3 轮从用户要求停舞开始。"
     : "同一输入、轮次和重复号的固定回放。预选样本与额外反例分开列出。";
+  if (data.demoVoices)
+    el("example-note").textContent += "普通话停舞指令在试听中改为「先停下，灯不变。」；工具结果来自原测试。";
 
   function showTools(pair, group) {
     el("tools-question").textContent = pair.text;
@@ -389,7 +399,7 @@ function showTurn(pair, n) {
   el("audio-error").hidden = true;
   players.forEach((audio, i) => {
     audio.pause();
-    audio.src = `./audio/${t.audio[i]}`;
+    audio.src = `./audio/${t.audio[i]}${data.demoVoices ? "?v=xiaoke" : ""}`;
   });
   el("check").textContent =
     `验收：${t.criterion}${t.pause ? `  ·  句中停顿 ${t.pause} ms` : ""}${t.interrupt ? `  ·  上轮播放 ${t.interrupt} ms 后尝试打断` : ""}`;
