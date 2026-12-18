@@ -81,20 +81,11 @@ if (data.history) {
     ),
   );
   if (update) {
-    audit.querySelector("summary").textContent =
-      `全部记录 · ${update.attempts} 次云端尝试 · 累计 ${usd(h.spent, 5)}`;
+    audit.querySelector("summary").textContent = `项目累计费用 · ${usd(h.spent, 5)}（含历史实验）`;
     audit.append(
       node(
         "p",
-        "另有 300 ms 抽样 10 场、42 轮（含 2 个探针），约 $0.23729。五音色抽样完成 25 场、105 轮（含 5 个探针），另保留 3 次节拍异常中止的 7 条记录，合计约 $0.31967。",
-      ),
-      node(
-        "p",
-        "共 52 场跑到结束、216 个模型轮次，另有 3 次中止。CSV 包含探针、重复、偏离任务的自适应试跑和失败记录，不等于独立测试题数。review 代表有声待审，不等于通过。",
-      ),
-      node(
-        "p",
-        `CSV 中 Agent 费用合计 ${usd(update.agentUsd, 8)}，另有模拟用户 ${usd(update.simulatorUsd, 8)}。两项之和为语音交互费用，项目总额还包括原输入和历史配音。`,
+        `当前样本 ${update.attempts} 场、${update.turns} 轮，含 2 个独立探针，Agent 合计 ${usd(update.agentUsd, 8)}。CSV 只列本批次，探针不计入总结。其他历史实验费用仅计入项目累计。`,
       ),
     );
   }
@@ -115,14 +106,20 @@ if (scores) {
   }
 }
 const ms = (v) => (v == null ? "无样本" : `${Math.round(v)} ms`);
+const stages = [
+  ["toStop", "说完 → 最后判停"],
+  ["toCreate", "判停 → 创建响应"],
+  ["toAudio", "创建响应 → API 首音"],
+  ["toPlay", "API 首音 → 播放"],
+];
 function showUpdate() {
   const [flash, mini] = update.totals;
   document.body.classList.add("dated");
   el("status").textContent = `${update.date} · 阶段实测`;
-  el("edition").hidden = el("latency").hidden = el("sample-details").hidden = el("previous").hidden = false;
-  el("download").textContent = `下载全部 ${update.turns} 条逐轮记录 CSV ↓`;
+  el("edition").hidden = el("latency").hidden = el("previous").hidden = false;
+  el("download").textContent = `逐轮延迟与价格 CSV（含探针）↓`;
   el("brief-coverage").textContent =
-    `全项目 ${update.attempts} 次云端尝试，52 场完成、3 次中止，按公开价估算共 ${usd(data.history.spent, 5)}。本机连接东南亚资源，并非同区客户端。双模型仅比较 4 个中英文用例，五音色为同一模型重复 20 题。正式矩阵和人工盲评未完成。`;
+    "本机连接东南亚资源。双模型仅覆盖 4 个中英文用例，另有 1 个单轮探针。55 个用例、199 题尚无双模型结果。正式矩阵和人工盲评未完成。";
   el("previous").textContent = el("conclusion").textContent;
   el("breakdown").querySelector("summary").textContent = "历史对照 · 500 ms 机器人复测与分语言价格";
   el("conclusion").textContent =
@@ -130,7 +127,7 @@ function showUpdate() {
   const metric = (label, fn) => [label, ...update.totals.map(fn)];
   table(
     "totals",
-    ["300 ms 语义 VAD", "A · Flash 1", "B · GPT 2.1 Mini"],
+    ["当前实测 · 小可", "A · Flash 1", "B · GPT 2.1 Mini"],
     [
       metric("可听首音中位", (r) => ms(r.play.median)),
       metric("每轮均价", (r) => usd(r.money.perTurn)),
@@ -146,6 +143,17 @@ function showUpdate() {
   el("voice-profile").textContent =
     `中英文各两场：小悠 HD Flash 输入，Voice Live 原生小可 HD Flash 输出，Decision 1.1 + 流式转写。40 轮均有声，${sum(update.totals, "hits")} 轮在 1 秒内开始播放。转写如另计费需单独核账。`;
   const span = (value, format) => `${format(value.min)}–${format(value.max)}`;
+  const range = (value) => `${Math.round(value.median)} [${span(value, Math.round)}]`;
+  el("latency-finding").textContent =
+    `两模型耗时最长的都是创建响应到收到首个有效音频包：Flash ${ms(flash.stages.toAudio.median)}，Mini ${ms(mini.stages.toAudio.median)}。`;
+  table(
+    "stages",
+    ["每模型 20 轮", "Flash 1", "GPT 2.1 Mini"],
+    [
+      ...stages.map(([key, label]) => metric(label, (r) => range(r.stages[key]))),
+      metric("说完 → 可听首音", (r) => range(r.play)),
+    ],
+  );
   table(
     "sample-range",
     ["每模型 4 场", "Flash 1", "GPT 2.1 Mini"],
@@ -156,40 +164,6 @@ function showUpdate() {
       metric("逐场每分钟中位", (r) => usd(r.money.perMinute.median)),
       metric("逐场每分钟范围", (r) => span(r.money.perMinute, (x) => usd(x, 5))),
     ],
-  );
-  const labels = {
-    v3: "Ava HD V3",
-    hd: "Ava Dragon HD",
-    multi: "Ava Multilingual",
-    flash: "小可 HD Flash",
-    omni: "Ava HD Omni",
-  };
-  const best = update.voices[0];
-  el("speed-finding").textContent =
-    `可听首音 <1 秒：${sum(update.voices, "hits")}/100。${labels[best.tag]} 在共同无早答的 18 题上最快，中位 ${ms(best.play)}，最快一轮 ${ms(best.fastest)}。10 次句中长停顿出现 8 次抢话，不建议直接采用 200 ms 判停。`;
-  table(
-    "voice-comparison",
-    ["200 ms 语义 VAD", "API 中位", "可听中位", "最快可听", "工具匹配且成功", "每轮均价", "每分钟"],
-    update.voices.map((v) => [
-      labels[v.tag],
-      ms(v.api),
-      ms(v.play),
-      ms(v.fastest),
-      `${v.executed}/10`,
-      usd(v.perTurn, 5),
-      usd(v.perMinute, 5),
-    ]),
-  );
-  table(
-    "voice-details",
-    ["音色", "全 20 题可听中位", "调用匹配", "可听 <1 秒", "每轮均价"],
-    update.voices.map((v) => [
-      labels[v.tag],
-      ms(v.allPlay),
-      `${v.matched}/10`,
-      `${v.hits}/20`,
-      usd(v.perTurn),
-    ]),
   );
 }
 function compare() {
@@ -366,16 +340,17 @@ for (const [id, name] of Object.entries(categories)) {
   );
   const demoSource = el("example-source").textContent;
   if (update) {
-    rounds.push({ round: 300, tests: update.tests });
-    selector.add(new Option("300 ms · 逐轮指标", 300, true, true), 0);
+    rounds.push({ round: "current", tests: update.tests });
+    selector.add(new Option("当前实测 · 逐轮指标", "current", true, true), 0);
     const selectResults = (version) => {
       selector.value = version;
       for (const input of el("test-filters").querySelectorAll("select:not(#validation),input"))
         input.value = "";
       showSets();
     };
-    el("paired-results").onclick = () => selectResults("300");
-    el("listen-history").onclick = () => selectResults("2");
+    el("paired-results").onclick = () => selectResults("current");
+    el("listen-history").onclick = () =>
+      selectResults(String(data.examples[picker.selectedIndex].validationRound));
   }
   selector.hidden = rounds.length < 2;
   el("example-count").textContent =
@@ -401,6 +376,9 @@ for (const [id, name] of Object.entries(categories)) {
             `原时长 ${(answer.durationMs / 1000).toFixed(2)} 秒 · API 首音 ${ms(answer.apiMs)} · 可听 ${ms(answer.playMs)}`,
           ),
         );
+      if (answer.stages) {
+        for (const [key, label] of stages) panel.append(node("p", `${label}：${ms(answer.stages[key])}`));
+      }
       panel.append(node("p", `${answer.calls.length} 次 · ${matched}`));
       if (!answer.calls.length) panel.append(node("p", "未调用工具"));
       answer.calls.forEach((call, index) => {
@@ -447,6 +425,59 @@ for (const [id, name] of Object.entries(categories)) {
     el("example-error").textContent = "音频加载失败，请检查网络后重试。";
     el("example-error").hidden = false;
   }
+  function modelsFor(round, set, repeat = 1) {
+    return models.map((m) =>
+      round?.tests.find((r) => r.caseId === set.id && r.model === m.model && r.repeat === repeat),
+    );
+  }
+  function answersFor(tests, turn, sample) {
+    return models.map((_, i) => {
+      const bill = tests[i]?.turns.find((item) => item.n === turn);
+      const answer = sample?.answers[i];
+      return bill || answer ? { ...bill, ...answer } : null;
+    });
+  }
+  const picker = el("player-pair");
+  if (update && data.examples?.length) {
+    const tracks = [...el("player").querySelectorAll("audio")];
+    const players = [exchange, ...tracks];
+    for (const track of players) {
+      track.addEventListener("play", () => {
+        for (const other of players) if (other !== track) other.pause();
+      });
+    }
+    el("player").hidden = el("answer-links").hidden = false;
+    el("player-count").textContent =
+      `${new Set(data.examples.map((p) => p.input)).size} 道题 · ${data.examples.length} 组对照`;
+    data.examples.forEach((p, index) => {
+      picker.add(
+        new Option(`${language(p)} · ${p.text}（复测 ${p.validationRound} · 第 ${p.turn} 轮）`, index),
+      );
+    });
+    picker.onchange = () => {
+      resetPlayer();
+      const pair = data.examples[picker.selectedIndex];
+      const set = sets.find((s) => s.turns[pair.turn - 1]?.input === pair.input);
+      const round = rounds.find((r) => r.round === pair.validationRound);
+      const answers = answersFor(modelsFor(round, set, pair.repeat), pair.turn, pair);
+      el("player-error").hidden = true;
+      tracks.forEach((track, i) => {
+        track.pause();
+        track.setAttribute("aria-label", `${names[i]} · ${picker.selectedOptions[0].text} · 完整问答`);
+        track.onerror = () => {
+          el("player-error").textContent = `${names[i]} 音频加载失败，请检查网络后重试。`;
+          el("player-error").hidden = false;
+        };
+        track.src = `./audio/${answers[i].name}`;
+      });
+      el("player-tools").onclick = () =>
+        showTools(
+          { ...pair, answers },
+          `历史配音 · 复测 ${pair.validationRound} · ${language(pair)} · ${categories[pair.category]}`,
+        );
+    };
+    picker.onchange();
+  }
   exchange.onerror = playbackError;
   function playButton(pair, answer, i) {
     const title = answer ? names[i] : "听提问";
@@ -485,13 +516,21 @@ for (const [id, name] of Object.entries(categories)) {
       (t.interrupt ? ` · 上轮播放 ${t.interrupt} ms 后插话` : "");
     const label = node("div", undefined, "turn-label");
     label.append(node("small", `第 ${index + 1} 轮`), playButton(t));
+    if (update && !sample) {
+      const clipIndex = data.examples.findIndex((p) => p.input === t.input);
+      if (clipIndex !== -1) {
+        const history = node("a", "听历史问答");
+        history.href = "#player";
+        history.onclick = () => {
+          picker.selectedIndex = clipIndex;
+          picker.onchange();
+        };
+        label.append(history);
+      }
+    }
     q.append(label, title, node("small", check));
     row.append(q);
-    const answers = models.map((_, i) => {
-      const bill = tests[i]?.turns.find((item) => item.n === index + 1);
-      const answer = sample?.answers[i];
-      return bill || answer ? { ...bill, ...answer } : null;
-    });
+    const answers = answersFor(tests, index + 1, sample);
     if (!answers.every(Boolean)) {
       row.classList.add("pending");
       row.append(node("small", scores ? "未选入试听" : "A / B 待测"));
@@ -515,9 +554,9 @@ for (const [id, name] of Object.entries(categories)) {
       row.append(panel);
     });
     if (answers.every((a) => a.calls)) {
-      const detail = node("button", "工具详情", "tool-button");
+      const detail = node("button", "逐轮详情", "tool-button");
       detail.setAttribute("aria-haspopup", "dialog");
-      detail.setAttribute("aria-label", `工具详情 · ${group} · ${t.text}`);
+      detail.setAttribute("aria-label", `延迟、费用与工具详情 · ${group} · ${t.text}`);
       detail.onclick = () => showTools({ ...t, turn: index + 1, expected: t.expected, answers }, group);
       row.append(detail);
     }
@@ -526,10 +565,10 @@ for (const [id, name] of Object.entries(categories)) {
 
   function showSets() {
     resetPlayer();
-    const round = rounds.find((r) => r.round === Number(selector.value));
-    const recent = round?.round === 300;
+    const round = rounds.find((r) => String(r.round) === selector.value);
+    const recent = round?.round === "current";
     el("example-source").textContent = recent
-      ? "300 ms 抽样：4 个用例共 20 题，另有 1 个单轮挥手探针，不计入总结。下方显示可听首音与费用，未公开回答录音。提问为小可展示版，中文机器人第 3、4 轮已改写。切换至 500 ms 可听历史配音问答。"
+      ? "当前实测覆盖 4 个用例、20 题，另有 1 个单轮挥手探针，不计入总结。逐轮详情含延迟、费用和工具回执。提问试听为小可展示版，普通话机器人第 3、4 轮文案已改写；指标仍按原实测计算。回答原声未公开。"
       : demoSource;
     const clips = new Map(
       (data.examples ?? [])
@@ -539,9 +578,7 @@ for (const [id, name] of Object.entries(categories)) {
     const term = el("test-search").value.trim().toLowerCase();
     const list = sets
       .map((set) => {
-        const tests = models.map((m) =>
-          round?.tests.find((r) => r.caseId === set.id && r.model === m.model && r.repeat === 1),
-        );
+        const tests = modelsFor(round, set);
         const tested = tests.every(Boolean) || set.turns.some((t) => clips.has(t.input));
         return { set, tests, tested };
       })
@@ -566,7 +603,7 @@ for (const [id, name] of Object.entries(categories)) {
     el("test-count").textContent = list.length
       ? `显示 ${list.length} 个用例 · ${turns.length} 轮　|　${recent ? `有指标 ${testedTurns}` : `完整 A/B 试听 ${playable}`} 轮` +
         (smoke
-          ? ` · 被打断 ${list.filter(({ tests }) => tests.every(Boolean)).reduce((n, { tests }) => n + tests[0].turns.filter((t) => t.interrupted).length, 0)} 轮 · 待测 ${turns.length - testedTurns} 轮`
+          ? ` · 被打断 ${list.filter(({ tests }) => tests.every(Boolean)).reduce((n, { tests }) => n + tests[0].turns.filter((t) => t.interrupted).length, 0)} 轮 · 待测 ${list.filter((r) => !r.tested).length} 个用例 / ${turns.length - testedTurns} 轮`
           : "")
       : "没有符合条件的测试用例。";
     examples.replaceChildren();
@@ -585,7 +622,7 @@ for (const [id, name] of Object.entries(categories)) {
             ? recent
               ? set.turns.length === 1
                 ? "独立探针"
-                : "300 ms 抽样"
+                : "当前实测"
               : round
                 ? `复测 ${round.round}`
                 : "有试听"

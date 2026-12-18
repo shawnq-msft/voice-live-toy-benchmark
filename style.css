@@ -191,8 +191,8 @@ details .panel {
   margin-top: 12px;
 }
 #sample-range td,
-#voice-details td,
-#voice-details th {
+#stages td,
+#stages th {
   overflow-wrap: anywhere;
 }
 #results .fine {
@@ -214,32 +214,36 @@ details .panel {
 #latency h3 {
   margin: 22px 0 4px;
 }
-#voice-comparison th:first-child {
-  width: 23%;
-}
-#voice-comparison td,
-#voice-comparison th {
-  padding-inline: 6px;
-  overflow-wrap: anywhere;
-}
-#voice-comparison tr:nth-child(2) {
+#stages tr:last-child {
   background: #f6fbf0;
+  font-weight: 600;
 }
-@media (max-width: 640px) {
-  #voice-comparison {
-    font-size: 12px;
-  }
-  #voice-comparison td,
-  #voice-comparison th {
-    padding: 8px 2px;
-  }
-  #voice-comparison th:first-child {
-    padding-left: 6px;
-  }
-  #voice-comparison tr > :nth-child(2),
-  #voice-comparison tr > :nth-child(6) {
-    display: none;
-  }
+#player {
+  padding: 14px 18px;
+  margin: 14px 0;
+}
+#player h3 {
+  font-size: 18px;
+  margin: 0;
+}
+#player-count,
+.turn-label a {
+  font-size: 14px;
+}
+#player-pair {
+  width: 100%;
+  margin: 8px 0;
+}
+#player article {
+  padding: 8px 12px;
+}
+#player .voices {
+  margin-bottom: 8px;
+}
+#player-tools {
+  font-size: 14px;
+  padding: 5px 10px;
+  min-height: 36px;
 }
 #example-count {
   color: var(--muted);
@@ -524,7 +528,8 @@ audio {
   width: 100%;
   height: 46px;
 }
-#example-error {
+#example-error,
+#player-error {
   color: #943e0e;
 }
 #library {
@@ -712,6 +717,7 @@ footer {
   .dated footer,
   .dated main > :not(.hero, #results),
   .dated .edition-links,
+  .dated #player,
   .dated details {
     display: none;
   }
@@ -745,11 +751,11 @@ footer {
   .dated #results td,
   .dated #results th {
     font-size: 12px;
-    padding: 5px;
+    padding: 3px 5px;
   }
   .dated #brief {
     display: block;
     border-top: 1px solid var(--line);
-    margin-top: 14px;
+    margin-top: 8px;
   }
 }
