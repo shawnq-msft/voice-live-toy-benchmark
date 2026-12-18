@@ -34,6 +34,7 @@ function table(id, labels, rows) {
 }
 const usd = (n, digits = 6) => (n == null ? "待核算" : `$${n.toFixed(digits)}`);
 const smoke = data.smoke;
+const update = data.update;
 el("status").textContent = scores
   ? data.reviewed
     ? "已完成实测与复核"
@@ -76,9 +77,27 @@ if (data.history) {
   audit.append(
     node(
       "p",
-      `复测含模拟用户约 $${h.diagnostics.toFixed(5)}。全项目累计约 $${h.spent.toFixed(5)}，含原输入合成 $${data.fixedTtsUsd.toFixed(5)}${h.dubbing ? `、试听配音 $${h.dubbing.toFixed(5)}` : ""}，按公开价折算，非账单。`,
+      `以上 ${h.attempts} 场含模拟用户约 ${usd(sum(h.rounds, "usd"), 5)}。全项目累计约 ${usd(h.spent, 5)}，含原输入合成 ${usd(data.fixedTtsUsd, 5)}${h.dubbing ? `、试听配音 ${usd(h.dubbing, 5)}` : ""}，按公开价折算，非账单。`,
     ),
   );
+  if (update) {
+    audit.querySelector("summary").textContent =
+      `全部记录 · ${update.attempts} 次云端尝试 · 累计 ${usd(h.spent, 5)}`;
+    audit.append(
+      node(
+        "p",
+        "另有 300 ms 抽样 10 场、42 轮（含 2 个探针），约 $0.23729。五音色抽样完成 25 场、105 轮（含 5 个探针），另保留 3 次节拍异常中止的 7 条记录，合计约 $0.31967。",
+      ),
+      node(
+        "p",
+        "共 52 场跑到结束、216 个模型轮次，另有 3 次中止。CSV 包含探针、重复、偏离任务的自适应试跑和失败记录，不等于独立测试题数。review 代表有声待审，不等于通过。",
+      ),
+      node(
+        "p",
+        `CSV 中 Agent 费用合计 ${usd(update.agentUsd, 8)}，另有模拟用户 ${usd(update.simulatorUsd, 8)}。两项之和为语音交互费用，项目总额还包括原输入和历史配音。`,
+      ),
+    );
+  }
   el("breakdown").after(audit);
 }
 el("score-controls").hidden = !scores;
@@ -96,6 +115,83 @@ if (scores) {
   }
 }
 const ms = (v) => (v == null ? "无样本" : `${Math.round(v)} ms`);
+function showUpdate() {
+  const [flash, mini] = update.totals;
+  document.body.classList.add("dated");
+  el("status").textContent = `${update.date} · 阶段实测`;
+  el("edition").hidden = el("latency").hidden = el("sample-details").hidden = el("previous").hidden = false;
+  el("download").textContent = `下载全部 ${update.turns} 条逐轮记录 CSV ↓`;
+  el("brief-coverage").textContent =
+    `全项目 ${update.attempts} 次云端尝试，52 场完成、3 次中止，按公开价估算共 ${usd(data.history.spent, 5)}。本机连接东南亚资源，并非同区客户端。双模型仅比较 4 个中英文用例，五音色为同一模型重复 20 题。正式矩阵和人工盲评未完成。`;
+  el("previous").textContent = el("conclusion").textContent;
+  el("breakdown").querySelector("summary").textContent = "历史对照 · 500 ms 机器人复测与分语言价格";
+  el("conclusion").textContent =
+    `陪伴毛绒：Flash 可听首音中位数快约 ${((mini.buddy.median - flash.buddy.median) / 1000).toFixed(2)} 秒。指令机器人：Mini 快约 ${ms(flash.robot.median - mini.robot.median)}，工具调用也更准。两类合计，Flash 每轮费用低约 ${Math.round((1 - flash.money.perTurn / mini.money.perTurn) * 100)}%。每模型各测 20 轮，不能推及全部玩具。`;
+  const metric = (label, fn) => [label, ...update.totals.map(fn)];
+  table(
+    "totals",
+    ["300 ms 语义 VAD", "A · Flash 1", "B · GPT 2.1 Mini"],
+    [
+      metric("可听首音中位", (r) => ms(r.play.median)),
+      metric("每轮均价", (r) => usd(r.money.perTurn)),
+      metric("每分钟", (r) => usd(r.money.weightedPerMinute)),
+      metric("API 首音中位", (r) => ms(r.api.median)),
+      metric("毛绒 · 可听中位", (r) => ms(r.buddy.median)),
+      metric("机器人 · 可听中位", (r) => ms(r.robot.median)),
+      metric("机器人调用匹配", (r) => `${r.matched}/${r.checks}`),
+      metric("插话后停声中位", (r) => ms(r.stop.median)),
+      metric("Agent 合计", (r) => `${usd(r.money.total)} · ${r.turns} 轮`),
+    ],
+  );
+  el("voice-profile").textContent =
+    `中英文各两场：小悠 HD Flash 输入，Voice Live 原生小可 HD Flash 输出，Decision 1.1 + 流式转写。40 轮均有声，${sum(update.totals, "hits")} 轮在 1 秒内开始播放。转写如另计费需单独核账。`;
+  const span = (value, format) => `${format(value.min)}–${format(value.max)}`;
+  table(
+    "sample-range",
+    ["每模型 4 场", "Flash 1", "GPT 2.1 Mini"],
+    [
+      metric("可听范围 · ms", (r) => span(r.play, Math.round)),
+      metric("API 范围 · ms", (r) => span(r.api, Math.round)),
+      metric("插话停声 · ms（2 次）", (r) => span(r.stop, Math.round)),
+      metric("逐场每分钟中位", (r) => usd(r.money.perMinute.median)),
+      metric("逐场每分钟范围", (r) => span(r.money.perMinute, (x) => usd(x, 5))),
+    ],
+  );
+  const labels = {
+    v3: "Ava HD V3",
+    hd: "Ava Dragon HD",
+    multi: "Ava Multilingual",
+    flash: "小可 HD Flash",
+    omni: "Ava HD Omni",
+  };
+  const best = update.voices[0];
+  el("speed-finding").textContent =
+    `可听首音 <1 秒：${sum(update.voices, "hits")}/100。${labels[best.tag]} 在共同无早答的 18 题上最快，中位 ${ms(best.play)}，最快一轮 ${ms(best.fastest)}。10 次句中长停顿出现 8 次抢话，不建议直接采用 200 ms 判停。`;
+  table(
+    "voice-comparison",
+    ["200 ms 语义 VAD", "API 中位", "可听中位", "最快可听", "工具匹配且成功", "每轮均价", "每分钟"],
+    update.voices.map((v) => [
+      labels[v.tag],
+      ms(v.api),
+      ms(v.play),
+      ms(v.fastest),
+      `${v.executed}/10`,
+      usd(v.perTurn, 5),
+      usd(v.perMinute, 5),
+    ]),
+  );
+  table(
+    "voice-details",
+    ["音色", "全 20 题可听中位", "调用匹配", "可听 <1 秒", "每轮均价"],
+    update.voices.map((v) => [
+      labels[v.tag],
+      ms(v.allPlay),
+      `${v.matched}/10`,
+      `${v.hits}/20`,
+      usd(v.perTurn),
+    ]),
+  );
+}
 function compare() {
   if (smoke) {
     el("headline").hidden = false;
@@ -149,6 +245,7 @@ function compare() {
     el("breakdown").querySelector("summary").textContent = "分语言价格、延迟与工具表现";
     el("example-note").textContent =
       `视频来源 ${ready}/${coverage.length} 组达标。${last?.pilots && last.pilotPassed < last.pilots ? "自适应试跑偏离任务，不作为固定用例结果。" : ""}正式配对 ${data.verifiedPairs}/100。`;
+    if (update) showUpdate();
     return;
   }
   const mode = el("mode").value;
@@ -259,7 +356,27 @@ for (const [id, name] of Object.entries(categories)) {
   );
   const rounds = smoke ? (data.history?.rounds ?? []).filter((r) => r.round && r.tests.length).reverse() : [];
   const selector = el("validation");
-  rounds.forEach((r, i) => selector.add(new Option(`复测 ${r.round}${i === 0 ? "（最新）" : ""}`, r.round)));
+  rounds.forEach((r, i) =>
+    selector.add(
+      new Option(
+        update ? `500 ms · 复测 ${r.round} 试听` : `复测 ${r.round}${i === 0 ? "（最新）" : ""}`,
+        r.round,
+      ),
+    ),
+  );
+  const demoSource = el("example-source").textContent;
+  if (update) {
+    rounds.push({ round: 300, tests: update.tests });
+    selector.add(new Option("300 ms · 逐轮指标", 300, true, true), 0);
+    const selectResults = (version) => {
+      selector.value = version;
+      for (const input of el("test-filters").querySelectorAll("select:not(#validation),input"))
+        input.value = "";
+      showSets();
+    };
+    el("paired-results").onclick = () => selectResults("300");
+    el("listen-history").onclick = () => selectResults("2");
+  }
   selector.hidden = rounds.length < 2;
   el("example-count").textContent =
     `${sets.length} 个用例 · ${sum(data.balance, "turnsPerLanguage") * 2} 轮` +
@@ -279,7 +396,10 @@ for (const [id, name] of Object.entries(categories)) {
       if (answer.usd != null)
         panel.append(
           node("p", `本轮 ${usd(answer.usd, 8)} · ${usd(answer.perMinute)}/分钟`),
-          node("p", `原时长 ${(answer.durationMs / 1000).toFixed(2)} 秒 · 首音 ${ms(answer.apiMs)}`),
+          node(
+            "p",
+            `原时长 ${(answer.durationMs / 1000).toFixed(2)} 秒 · API 首音 ${ms(answer.apiMs)} · 可听 ${ms(answer.playMs)}`,
+          ),
         );
       panel.append(node("p", `${answer.calls.length} 次 · ${matched}`));
       if (!answer.calls.length) panel.append(node("p", "未调用工具"));
@@ -380,7 +500,7 @@ for (const [id, name] of Object.entries(categories)) {
     answers.forEach((a, i) => {
       const panel = node("div", undefined, "turn-result");
       if (a.name) panel.append(playButton(t, a, i));
-      else panel.append(node("b", `${names[i]} · ${a.interrupted ? "被打断" : "无完整录音"}`));
+      else panel.append(node("b", `${names[i]} · ${a.interrupted ? "被打断" : ms(a.playMs)}`));
       if (a.usd != null) panel.append(node("small", `${usd(a.usd)}/轮 · ${usd(a.perMinute)}/分`));
       const verdict =
         a.toolMatch === false
@@ -390,7 +510,8 @@ for (const [id, name] of Object.entries(categories)) {
             : a.toolMatch
               ? "调用匹配"
               : "";
-      if (verdict) panel.append(node("small", verdict, verdict === "调用匹配" ? "match" : "mismatch"));
+      if (verdict && (t.expected || a.calls?.length))
+        panel.append(node("small", verdict, verdict === "调用匹配" ? "match" : "mismatch"));
       row.append(panel);
     });
     if (answers.every((a) => a.calls)) {
@@ -406,6 +527,10 @@ for (const [id, name] of Object.entries(categories)) {
   function showSets() {
     resetPlayer();
     const round = rounds.find((r) => r.round === Number(selector.value));
+    const recent = round?.round === 300;
+    el("example-source").textContent = recent
+      ? "300 ms 抽样：4 个用例共 20 题，另有 1 个单轮挥手探针，不计入总结。下方显示可听首音与费用，未公开回答录音。提问为小可展示版，中文机器人第 3、4 轮已改写。切换至 500 ms 可听历史配音问答。"
+      : demoSource;
     const clips = new Map(
       (data.examples ?? [])
         .filter((p) => !round || p.validationRound === round.round)
@@ -439,7 +564,7 @@ for (const [id, name] of Object.entries(categories)) {
     const playable = turns.filter((t) => clips.has(t.input)).length;
     const testedTurns = list.filter((r) => r.tested).reduce((n, r) => n + r.set.turns.length, 0);
     el("test-count").textContent = list.length
-      ? `显示 ${list.length} 个用例 · ${turns.length} 轮　|　完整 A/B ${playable} 轮` +
+      ? `显示 ${list.length} 个用例 · ${turns.length} 轮　|　${recent ? `有指标 ${testedTurns}` : `完整 A/B 试听 ${playable}`} 轮` +
         (smoke
           ? ` · 被打断 ${list.filter(({ tests }) => tests.every(Boolean)).reduce((n, { tests }) => n + tests[0].turns.filter((t) => t.interrupted).length, 0)} 轮 · 待测 ${turns.length - testedTurns} 轮`
           : "")
@@ -456,7 +581,17 @@ for (const [id, name] of Object.entries(categories)) {
         node("span", `${group} · ${set.turns.length} 轮`),
         node(
           "small",
-          tested ? (round ? `复测 ${round.round}` : "有试听") : scores ? "未选入试听" : "待测",
+          tested
+            ? recent
+              ? set.turns.length === 1
+                ? "独立探针"
+                : "300 ms 抽样"
+              : round
+                ? `复测 ${round.round}`
+                : "有试听"
+            : scores
+              ? "未选入试听"
+              : "待测",
           tested ? "tested" : "",
         ),
       );

@@ -187,11 +187,59 @@ section > p {
 #totals tr:nth-child(-n + 3) > :nth-child(3) {
   color: #514292;
 }
-#breakdown .panel {
+details .panel {
   margin-top: 12px;
+}
+#sample-range td,
+#voice-details td,
+#voice-details th {
+  overflow-wrap: anywhere;
 }
 #results .fine {
   margin: 10px 0;
+}
+.edition-links {
+  display: flex;
+  gap: 6px 22px;
+  flex-wrap: wrap;
+  font-weight: 600;
+  font-size: 15px;
+}
+#edition p {
+  padding: 10px 14px;
+  border-left: 3px solid #dd853f;
+  background: #fff5ea;
+  color: #71421c;
+}
+#latency h3 {
+  margin: 22px 0 4px;
+}
+#voice-comparison th:first-child {
+  width: 23%;
+}
+#voice-comparison td,
+#voice-comparison th {
+  padding-inline: 6px;
+  overflow-wrap: anywhere;
+}
+#voice-comparison tr:nth-child(2) {
+  background: #f6fbf0;
+}
+@media (max-width: 640px) {
+  #voice-comparison {
+    font-size: 12px;
+  }
+  #voice-comparison td,
+  #voice-comparison th {
+    padding: 8px 2px;
+  }
+  #voice-comparison th:first-child {
+    padding-left: 6px;
+  }
+  #voice-comparison tr > :nth-child(2),
+  #voice-comparison tr > :nth-child(6) {
+    display: none;
+  }
 }
 #example-count {
   color: var(--muted);
@@ -647,5 +695,61 @@ footer {
   }
   body {
     font-size: 15px;
+  }
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+  .dated {
+    background: white;
+    font-size: 13px;
+    line-height: 1.5;
+    print-color-adjust: exact;
+  }
+  .dated header,
+  .dated footer,
+  .dated main > :not(.hero, #results),
+  .dated .edition-links,
+  .dated details {
+    display: none;
+  }
+  .dated main {
+    width: 100%;
+  }
+  .dated .hero {
+    padding: 12px 22px;
+  }
+  .dated .robot {
+    display: block;
+    width: 145px;
+  }
+  .dated h1 {
+    font-size: 28px;
+    margin: 5px 0;
+  }
+  .dated h2 {
+    font-size: 20px;
+  }
+  .dated #results,
+  .dated #latency h3,
+  .dated #brief h3 {
+    margin: 12px 0 4px;
+  }
+  .dated #results p,
+  .dated #results .fine {
+    font-size: 12.5px;
+    margin: 5px 0;
+  }
+  .dated #results td,
+  .dated #results th {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .dated #brief {
+    display: block;
+    border-top: 1px solid var(--line);
+    margin-top: 14px;
   }
 }
